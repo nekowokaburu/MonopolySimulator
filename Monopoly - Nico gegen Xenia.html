@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}</style></head><body>
+<title>Monopoly - Nico gegen Xenia</title>
+<meta name="claude:search" content="Simulation auf Knopfdruck: ein Monopoly-artiges Grundstücksspiel zwischen Nico und Xenia in der deutschen DM-Fassung. Würfel und Karten entscheiden, Käufe, Geld, Häuser und Sieger laufen mit regelbarem Tempo ab. Mit Zufallstest über 1.000 Partien.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* layout: header + play button, progress, two player ledgers side by side, event feed below */
+:root{--bg:#eef3ee;--card:#fbfdfb;--fg:#14261d;--mute:#5a6e63;--line:#cfdcd3;--nico:#1d5fbf;--xenia:#b8326b;--go:#12703f;--gotx:#fff;
+--display:"Space Grotesk",system-ui,sans-serif;--body:Inter,system-ui,sans-serif}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1a14;--card:#17251d;--fg:#e6f0ea;--mute:#98ada1;--line:#2b3f33;--nico:#6ea8ff;--xenia:#ff7fb0;--go:#3fbf7a;--gotx:#06150d;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0f1a14;--card:#17251d;--fg:#e6f0ea;--mute:#98ada1;--line:#2b3f33;--nico:#6ea8ff;--xenia:#ff7fb0;--go:#3fbf7a;--gotx:#06150d;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font:14px/1.5 var(--body)}
+main{max-width:860px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:24px 40px;display:grid;gap:16px}
+h1,h2,.money{font-family:var(--display)}h1{margin:0;font-size:28px}h2{margin:0;font-size:18px}p{margin:0;color:var(--mute)}
+button{font:600 16px var(--display);border:0;border-radius:6px;padding:12px 24px;cursor:pointer;background:var(--go);color:var(--gotx)}
+button.alt{background:none;color:var(--fg);border:1px solid var(--line);font-size:14px}
+button:disabled{opacity:.5;cursor:default}button:focus-visible{outline:3px solid var(--nico);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+progress{width:100%;height:8px;accent-color:var(--go)}
+.players{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:560px){.players{grid-template-columns:1fr}}
+section{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:14px;min-width:0}
+.money{font-size:34px;font-weight:700;font-variant-numeric:tabular-nums}
+ul{list-style:none;margin:8px 0 0;padding:0}
+.props li{display:flex;gap:8px;align-items:center}.props i{width:10px;height:14px;flex:none;border:1px solid var(--line)}
+.props span{flex:1;min-width:0}.props small{color:var(--mute);white-space:nowrap}
+#feed{max-height:340px;overflow:auto}#feed li{border-top:1px solid var(--line);padding:4px 0}
+#feed b.n,.n h2{color:var(--nico)}#feed b.x,.x h2{color:var(--xenia)}
+#winner{font:700 22px var(--display);color:var(--fg)}
+.speed .row{flex-wrap:nowrap}.speed input{flex:1;min-width:0;accent-color:var(--go)}.speed label{font-weight:600}
+#dice{font-size:64px;line-height:1.2;min-height:77px}#now{font-size:16px;min-height:48px}#now b.n{color:var(--nico)}#now b.x{color:var(--xenia)}
+section.active{border:2px solid var(--fg)}h2 small{font:400 12px var(--body);color:var(--mute)}.at{color:var(--fg)}
+.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{border-top:1px solid var(--line);padding:4px 6px;text-align:right}th:first-child{text-align:left;font-weight:400}
+h3{font:600 15px var(--display);margin:14px 0 4px}ol{margin:0;padding-left:20px}
+</style>
+<main>
+<header><h1>Monopoly - Nico gegen Xenia</h1><p>Ohne freien Willen entscheiden nur Würfel und Karten. Mit freiem Willen treffen beide eigene Entscheidungen.</p></header>
+<div class="row"><button id="play">Spielen</button><button class="alt" id="many">1.000 Partien auf einmal spielen</button><button class="alt" id="pause" disabled>Pause</button><button class="alt" id="end" disabled>Zum Ergebnis</button></div>
+<div class="speed"><label><input type="checkbox" id="free"> Freier Wille</label>
+<div class="row"><span class="n">mehr Nico</span><input type="range" id="iq" min="0" max="200" value="100" aria-label="Verteilung der Intelligenz"><span class="x">mehr Xenia</span></div><p id="iqText"></p></div>
+<div class="speed"><label for="speed">Tempo</label><div class="row"><span>schnell</span><input type="range" id="speed" min="0" max="100" value="35"><span>Echtzeit</span></div><p id="speedText"></p></div>
+<div><progress id="bar" value="0" max="1" aria-label="Spielfortschritt"></progress><p id="status">Bereit.</p></div>
+<section class="live"><p id="starts">Zu Beginn würfeln beide, die höhere Zahl beginnt.</p><div id="dice" aria-hidden="true"></div><div id="now">Noch kein Wurf.</div></section>
+<div id="winner" role="status"></div>
+<p id="stats"></p>
+<p id="time"></p>
+<div class="players" id="players"></div>
+<section><h2>Spielverlauf</h2><ul id="feed"><li>Hier erscheinen Käufe, Rückkäufe, Bauten und große Zahlungen.</li></ul></section>
+<section><h2 id="statTitle">Statistik</h2><div id="statBody"><p>Füllt sich, sobald eine Partie läuft.</p></div></section>
+<section><h2>Spielregeln</h2><p>Deutsche DM-Ausgabe: Startgeld 30.000 DM, über Los 4.000 DM, Gefängnis 1.000 DM (wird sofort bezahlt), Einkommensteuer 4.000 DM, Zusatzsteuer 2.000 DM. Mieten, Baukosten und Kartenbeträge sind die klassischen Werte im DM-Maßstab; die Kartentexte sind sinngemäß und nicht im Originalwortlaut. Zu Beginn würfeln beide mit zwei Würfeln, die höhere Summe beginnt, bei Gleichstand wird wiederholt. Es wird mit zwei Würfeln gespielt; bei einem Pasch wird noch einmal gewürfelt, beim dritten Pasch geht es ins Gefängnis. Jedes freie Grundstück wird gekauft, wenn der Spieler zahlen kann, notfalls mit Hypotheken auf eigenen Besitz. Versteigerungen gibt es nicht. Ohne freien Willen gibt es auch keinen Handel. Mit freiem Willen darf man auf einen Kauf verzichten (das Grundstück bleibt dann frei, bis wieder jemand darauf landet), dem Gegner das fehlende Grundstück einer Farbgruppe abkaufen und wählt selbst bei Hypotheken und Bauen. Die Intelligenz bestimmt, wie oft eine Entscheidung klug statt aus dem Bauch getroffen wird (100 = jede zweite, 200 = immer). Das Gefängnis wird immer sofort bezahlt. Eine Hypothek abzulösen kostet den Betrag plus 10 % Zinsen. Sind alle 28 Grundstücke verkauft, lösen die Spieler ihre Hypotheken ab und bauen dann gleichmäßig auf vollständigen Farbgruppen; 3.000 DM bleiben als Reserve. Die Partie endet mit dem Bankrott oder nach 1.000 Zügen; dann gewinnt das größere Gesamtvermögen.</p></section>
+</main>
+<script>
+// ENGINE
+const P=(n,c,price,rent,h)=>({n,c,price,rent:rent&&rent.map(v=>v*20),h});
+const B=[null,P("Badstraße",0,1200,[2,10,30,90,160,250],1000),"C",P("Turmstraße",0,1200,[4,20,60,180,320,450],1000),"T4000",P("Südbahnhof","R",4000),
+P("Chausseestraße",1,2000,[6,30,90,270,400,550],1000),"H",P("Elisenstraße",1,2000,[6,30,90,270,400,550],1000),P("Poststraße",1,2400,[8,40,100,300,450,600],1000),null,
+P("Seestraße",2,2800,[10,50,150,450,625,750],2000),P("Elektrizitätswerk","U",3000),P("Hafenstraße",2,2800,[10,50,150,450,625,750],2000),P("Neue Straße",2,3200,[12,60,180,500,700,900],2000),P("Westbahnhof","R",4000),
+P("Münchner Straße",3,3600,[14,70,200,550,750,950],2000),"C",P("Wiener Straße",3,3600,[14,70,200,550,750,950],2000),P("Berliner Straße",3,4000,[16,80,220,600,800,1000],2000),null,
+P("Theaterstraße",4,4400,[18,90,250,700,875,1050],3000),"H",P("Museumstraße",4,4400,[18,90,250,700,875,1050],3000),P("Opernplatz",4,4800,[20,100,300,750,925,1100],3000),P("Nordbahnhof","R",4000),
+P("Lessingstraße",5,5200,[22,110,330,800,975,1150],3000),P("Schillerstraße",5,5200,[22,110,330,800,975,1150],3000),P("Wasserwerk","U",3000),P("Goethestraße",5,5600,[24,120,360,850,1025,1200],3000),"J",
+P("Rathausplatz",6,6000,[26,130,390,900,1100,1275],4000),P("Hauptstraße",6,6000,[26,130,390,900,1100,1275],4000),"C",P("Bahnhofstraße",6,6400,[28,150,450,1000,1200,1400],4000),P("Hauptbahnhof","R",4000),
+"H",P("Parkstraße",7,7000,[35,175,500,1100,1300,1500],4000),"T2000",P("Schlossallee",7,8000,[50,200,600,1400,1700,2000],4000)];
+const COL=["#8b5a2b","#8fd3f4","#d9388a","#f39325","#d92b2b","#f4d81c","#1f9d55","#1f4fbf"];
+// cards: [type, value, text]
+const CH=[["go",0,"Rücke vor bis auf Los"],["go",24,"Rücke vor bis zum Opernplatz"],["go",11,"Rücke vor bis zur Seestraße"],["util",0,"Rücke vor zum nächsten Werk"],["rail",0,"Rücke vor zum nächsten Bahnhof"],["rail",0,"Rücke vor zum nächsten Bahnhof"],["get",1000,"Die Bank zahlt dir eine Dividende"],["free",0,"Du kommst aus dem Gefängnis frei"],["back",3,"Gehe 3 Felder zurück"],["jail",0,"Gehe in das Gefängnis"],["rep",[500,2000],"Renoviere deine Häuser"],["pay",300,"Strafe für zu schnelles Fahren"],["go",5,"Mache einen Ausflug zum Südbahnhof"],["go",39,"Rücke vor bis zur Schlossallee"],["give",1000,"Du wurdest zum Vorstand gewählt"],["get",3000,"Dein Bausparvertrag wird fällig"]];
+const CC=[["go",0,"Rücke vor bis auf Los"],["get",4000,"Bank-Irrtum zu deinen Gunsten"],["pay",1000,"Arztkosten"],["get",1000,"Erlös aus Aktienverkauf"],["free",0,"Du kommst aus dem Gefängnis frei"],["jail",0,"Gehe in das Gefängnis"],["get",2000,"Deine Urlaubskasse wird fällig"],["get",400,"Steuerrückerstattung"],["take",200,"Du hast Geburtstag"],["get",2000,"Deine Lebensversicherung wird fällig"],["pay",2000,"Krankenhausgebühren"],["pay",1000,"Schulgeld"],["get",500,"Beratungshonorar"],["rep",[800,2300],"Zahle für Straßenausbesserungen"],["get",200,"Preis im Schönheitswettbewerb"],["get",2000,"Du hast geerbt"]];
+const RESERVE=3000,MAXTURNS=1000,NAMES=["Nico","Xenia"];
+const die=()=>1+Math.floor(Math.random()*6);
+function shuffle(a){a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+
+function field(i){
+  const s=B[i];
+  if(s&&s.price)return s.n;
+  if(i===0)return"Los";if(i===10)return"Gefängnis / nur zu Besuch";if(i===20)return"Frei Parken";if(i===30)return"Gehe ins Gefängnis";
+  if(s==="C")return"Gemeinschaftsfeld";if(s==="H")return"Ereignisfeld";
+  return s==="T4000"?"Einkommensteuer":"Zusatzsteuer";
+}
+function newTotals(){return[{},{}].map(()=>({sum:{},count:{},lost:{},max:0}))}
+function addEvent(t,[p,key,amt,place]){const x=t[p];x.count[key]=(x.count[key]||0)+1;x.sum[key]=(x.sum[key]||0)+amt;
+  if(place){x.lost[place]=(x.lost[place]||0)+amt;x.max=Math.max(x.max,amt)}}
+function simulate(record,opts={}){
+  const free=!!opts.free,iq=opts.iq||[100,100];
+  // chance of a clever decision grows with intelligence (0 = pure gut feeling, 200 = always clever)
+  const smart=p=>Math.random()<iq[p]/200,coin=x=>Math.random()<x;
+  const pl=NAMES.map(n=>({n,cash:30000,pos:0,free:0,out:false}));
+  const own=Array(40).fill(-1),mort=Array(40).fill(false),lvl=Array(40).fill(0);
+  const ch=shuffle(CH),cc=shuffle(CC),frames=[],props=B.map((s,i)=>s&&s.price?i:-1).filter(i=>i>=0);
+  let houses=32,hotels=12,turn=0,loser=-1,soldAt=0,starter=0,dice=null,announced=false;
+  const asked={};
+  const events=[],totals=newTotals(),ev=(p,key,amt=0,place)=>{const e=[p,key,amt,place];addEvent(totals,e);if(record)events.push(e)};
+  const snap=(who,text)=>{if(record)frames.push({turn,who,text,n:events.length,dice,pos:pl.map(p=>p.pos),cash:pl.map(p=>p.cash),own:own.slice(),mort:mort.slice(),lvl:lvl.slice(),sold:soldAt>0})};
+  const group=c=>props.filter(i=>B[i].c===c);
+  const mine=p=>props.filter(i=>own[i]===p);
+  const mortValue=i=>B[i].price/2;
+  const worth=p=>pl[p].cash+mine(p).reduce((s,i)=>s+(mort[i]?B[i].price/2:B[i].price)+lvl[i]*(B[i].h||0),0);
+  const liquid=p=>pl[p].cash+mine(p).reduce((s,i)=>s+(mort[i]?0:mortValue(i))+lvl[i]*(B[i].h||0)/2,0);
+  function sellBuilding(p){
+    const c=mine(p).filter(i=>lvl[i]).sort((a,b)=>lvl[b]-lvl[a]||B[a].h-B[b].h);
+    if(!c.length)return false;const i=c[0];
+    if(lvl[i]===5){hotels++;
+      if(houses>=4){houses-=4;lvl[i]=4;pl[p].cash+=B[i].h/2;ev(p,"sell",B[i].h/2)}
+      else{pl[p].cash+=5*B[i].h/2;ev(p,"sell",5*B[i].h/2);lvl[i]=0}}
+    else{lvl[i]--;houses++;pl[p].cash+=B[i].h/2;ev(p,"sell",B[i].h/2)}
+    snap(p,"verkauft ein Gebäude: "+B[i].n);return true;
+  }
+  function raise(p,amount){
+    while(pl[p].cash<amount){
+      // mortgage streets outside complete groups first
+      const full=i=>typeof B[i].c==="number"&&group(B[i].c).every(j=>own[j]===p);
+      const free_=mine(p).filter(i=>!mort[i]&&!(typeof B[i].c==="number"&&group(B[i].c).some(j=>lvl[j])))
+        .sort((a,b)=>full(a)-full(b)||B[a].price-B[b].price);
+      if(free_.length){const i=free&&!smart(p)?free_[Math.floor(Math.random()*free_.length)]:free_[0];mort[i]=true;pl[p].cash+=mortValue(i);ev(p,"mort",mortValue(i));snap(p,"nimmt eine Hypothek auf: "+B[i].n+", "+fmt(mortValue(i))+" DM")}
+      else if(!sellBuilding(p))return false;
+    }
+    return true;
+  }
+  // to = other player index, or -1 for the bank
+  function pay(p,to,amt,why,cat="card"){
+    if(loser>=0||amt<=0)return;
+    const place=cat==="rent"?B[pl[p].pos].n:cat==="tax"?field(pl[p].pos):cat==="jail"?"Gefängnisstrafe":"Ereignis- und Gemeinschaftskarten";
+    const book=paid=>{ev(p,cat,paid,place);if(to>=0)ev(to,cat==="rent"?"rentGot":"cardGot",paid)};
+    if(!raise(p,amt)){
+      book(pl[p].cash);
+      if(to>=0){pl[to].cash+=pl[p].cash;mine(p).forEach(i=>own[i]=to)}
+      pl[p].cash=0;pl[p].out=true;loser=p;snap(p,"kann "+fmt(amt)+" DM nicht zahlen ("+why+") und ist bankrott");return;
+    }
+    pl[p].cash-=amt;if(to>=0)pl[to].cash+=amt;
+    book(amt);
+    snap(p,"zahlt "+fmt(amt)+" DM an "+(to>=0?NAMES[to]:"die Bank")+" ("+why+")");
+  }
+  function acquire(p,i){
+    own[i]=p;
+    if(!soldAt&&props.every(j=>own[j]>=0))soldAt=turn||1;
+  }
+  const allSold=()=>{if(soldAt===turn&&!announced){announced=true;snap(own.findIndex((o,j)=>j&&o>=0)>=0?0:0,"und Xenia: alle 28 Grundstücke sind vergeben")}};
+  // does this property complete p's set, or keep the other player from completing one?
+  const completes=(p,i)=>typeof B[i].c==="number"?group(B[i].c).every(j=>j===i||own[j]===p):B[i].c==="R"&&group("R").filter(j=>own[j]===p).length>=2;
+  function buy(p,i){
+    const s=B[i];
+    if(free){
+      const key=completes(p,i)||completes(1-p,i);
+      const want=smart(p)?liquid(p)>=s.price&&(key||pl[p].cash-s.price>=1500):coin(.5)&&liquid(p)>=s.price;
+      if(!want){ev(p,"declined");snap(p,"verzichtet auf "+s.n+", es bleibt frei");return}
+    }else if(liquid(p)<s.price){snap(p,"kann sich nicht leisten: "+s.n);return}
+    raise(p,s.price);pl[p].cash-=s.price;ev(p,"buy",s.price);acquire(p,i);
+    snap(p,"kauft "+s.n+" für "+fmt(s.price)+" DM");allSold();
+  }
+  // free will: offer to buy the one property missing from a colour group
+  function trade(p){
+    for(let g=0;g<8;g++){
+      const ids=group(g),miss=ids.filter(i=>own[i]!==p);
+      if(miss.length!==1)continue;
+      const i=miss[0],o=1-p;
+      if(own[i]!==o||mort[i]||ids.some(j=>lvl[j])||turn<(asked[i]||0))continue;
+      const clever=smart(p);
+      if(!clever&&!coin(.2))continue;
+      const price=Math.round(B[i].price*(clever?1.25:.5+Math.random()*2)/100)*100;
+      if(pl[p].cash-price<(clever?RESERVE+2*B[i].h:0))continue;
+      asked[i]=turn+20;
+      snap(p,"bietet "+NAMES[o]+" "+fmt(price)+" DM für "+B[i].n);
+      // a clever owner never hands over a full colour group this cheaply
+      if(smart(o)?price<B[i].price*3:coin(.5)){snap(o,"lehnt den Verkauf von "+B[i].n+" ab");continue}
+      pl[p].cash-=price;pl[o].cash+=price;own[i]=p;ev(p,"tradePay",price);ev(o,"tradeGot",price);ev(o,"sold");
+      snap(o,"verkauft "+B[i].n+" an "+NAMES[p]+" für "+fmt(price)+" DM");
+    }
+  }
+  function moveTo(p,i){const passed=i<=pl[p].pos;pl[p].pos=i;snap(p,"rückt vor: "+field(i));if(passed){pl[p].cash+=4000;ev(p,"los",4000);snap(p,"kommt über Los und erhält 4.000 DM")}}
+  function jail(p){
+    const q=pl[p];q.pos=10;ev(p,"jailed");
+    if(q.free){q.free--;snap(p,"muss ins Gefängnis und nutzt eine Freikarte");return}
+    snap(p,"muss ins Gefängnis und kauft sich sofort frei");pay(p,-1,1000,"Gefängnisstrafe","jail");
+  }
+  function land(p,roll,mode){
+    if(loser>=0)return;
+    const q=pl[p],i=q.pos,s=B[i];
+    if(!s)return;
+    if(s.price){
+      const o=own[i];
+      if(o<0)return buy(p,i);
+      if(o===p)return snap(p,"ist auf dem eigenen Grundstück "+s.n+", keine Miete");
+      if(mort[i])return snap(p,"zahlt keine Miete: auf "+s.n+" liegt eine Hypothek");
+      let r;
+      if(s.c==="R"){r=500*2**(mine(o).filter(j=>B[j].c==="R").length-1);if(mode==="rail")r*=2}
+      else if(s.c==="U"){const both=mine(o).filter(j=>B[j].c==="U").length===2;
+        r=mode==="util"?(die()+die())*200:roll*(both?200:80)}
+      else{r=s.rent[lvl[i]];if(!lvl[i]&&group(s.c).every(j=>own[j]===o))r*=2}
+      return pay(p,o,r,"Miete, "+s.n,"rent");
+    }
+    if(s==="J")return jail(p);
+    if(s[0]==="T")return pay(p,-1,+s.slice(1),"Steuer","tax");
+    const deck=s==="H"?ch:cc,[t,v,text]=deck[0];deck.push(deck.shift());ev(p,s==="H"?"chance":"chest");
+    snap(p,"zieht eine "+(s==="H"?"Ereigniskarte":"Gemeinschaftskarte")+": "+text);
+    if(t==="get"){q.cash+=v;ev(p,"bankGot",v);snap(p,"erhält "+fmt(v)+" DM von der Bank")}
+    else if(t==="pay")pay(p,-1,v,text);
+    else if(t==="give")pay(p,1-p,v,text);
+    else if(t==="take")pay(1-p,p,v,text);
+    else if(t==="free")q.free++;
+    else if(t==="jail")jail(p);
+    else if(t==="rep")pay(p,-1,mine(p).reduce((a,j)=>a+(lvl[j]===5?v[1]:lvl[j]*v[0]),0),text);
+    else if(t==="back"){q.pos-=v;snap(p,"geht zurück: "+field(q.pos));land(p,roll)}
+    else if(t==="go"){moveTo(p,v);land(p,roll)}
+    else{const spots=t==="rail"?[5,15,25,35]:[12,28];moveTo(p,spots.find(x=>x>q.pos)??spots[0]);land(p,roll,t)}
+  }
+  function manage(p){
+    if(loser>=0)return;
+    if(free)trade(p);
+    if(!soldAt)return;
+    const q=pl[p];
+    for(const i of mine(p).filter(i=>mort[i]).sort((a,b)=>B[b].price-B[a].price)){
+      const cost=Math.round(mortValue(i)*1.1);
+      const clever=!free||smart(p);
+      if(q.cash-cost>=(clever?RESERVE:0)&&(clever||coin(.5))){q.cash-=cost;mort[i]=false;ev(p,"lift",cost);ev(p,"interest",cost-mortValue(i));snap(p,"löst die Hypothek ab: "+B[i].n+", "+fmt(cost)+" DM")}
+    }
+    if(mine(p).some(i=>mort[i]))return;
+    for(;;){
+      const clever=!free||smart(p),keep=clever?RESERVE:0;
+      if(!clever&&coin(.5))return;
+      const c=[];
+      for(let g=0;g<8;g++){const ids=group(g);if(!ids.every(i=>own[i]===p))continue;
+        const low=Math.min(...ids.map(i=>lvl[i]));if(low>=5)continue;
+        const i=ids.filter(i=>lvl[i]===low).pop();
+        if(q.cash-B[i].h>=keep&&(low===4?hotels:houses)>0)c.push(i)}
+      if(!c.length)return;
+      const i=c.sort((a,b)=>b-a)[0];q.cash-=B[i].h;ev(p,lvl[i]===4?"hotel":"house",B[i].h);
+      if(lvl[i]===4){hotels--;houses+=4}else houses--;
+      lvl[i]++;snap(p,"baut "+(lvl[i]===5?"ein Hotel":"Haus "+lvl[i])+": "+B[i].n);
+    }
+  }
+  for(;;){
+    const r=[0,1].map(i=>{dice=[die(),die()];const sum=dice[0]+dice[1];snap(i,"würfelt um den Start: "+dice[0]+" + "+dice[1]+" = "+sum);return sum});
+    if(r[0]!==r[1]){starter=r[0]>r[1]?0:1;snap(starter,"hat die höhere Zahl und beginnt ("+Math.max(...r)+" gegen "+Math.min(...r)+")");break}
+    snap(0,"und Xenia: Gleichstand, es wird noch einmal gewürfelt");
+  }
+  let p=starter;
+  while(loser<0&&turn<MAXTURNS){
+    turn++;manage(p);
+    for(let doubles=0;loser<0;){
+      const a=die(),b=die();dice=[a,b];if(a===b)ev(p,"pasch");
+      const roll="würfelt "+a+" + "+b+" = "+(a+b)+(a===b?" (Pasch)":"");
+      if(a===b&&++doubles===3){snap(p,roll+", der dritte Pasch");jail(p);break}
+      const q=pl[p],next=(q.pos+a+b)%40;
+      const from=q.pos;q.pos=next;snap(p,roll+": von "+field(from)+" nach "+field(next));
+      if(from+a+b>=40){q.cash+=4000;ev(p,"los",4000);snap(p,"kommt über Los und erhält 4.000 DM")}
+      land(p,a+b);
+      if(a!==b||B[next]==="J"||q.pos===10&&next!==10)break;
+    }
+    manage(p);p=1-p;
+  }
+  const w=[worth(0),worth(1)];
+  const winner=loser>=0?1-loser:w[0]===w[1]?-1:w[0]>w[1]?0:1;
+  snap(winner<0?0:winner,winner<0?"spielt unentschieden":"gewinnt die Partie");
+  return{events,totals,cash:pl.map(p=>p.cash),frames,winner,turn,starter,bankrupt:loser>=0,soldAt,worth:w};
+}
+function fmt(n){return Math.round(n).toLocaleString("de-DE")}
+// assumption: about 45 seconds per turn plus 10 minutes to set up
+function tableTime(turns){const m=Math.round(10+turns*.75);return m<60?m+" Minuten":Math.floor(m/60)+" Std. "+m%60+" Min."}
+
+// PAGE
+if(typeof document!=="undefined"){
+const $=id=>document.getElementById(id);
+let timer=0,tally=[0,0,0],run=null;
+const FACE=["","⚀","⚁","⚂","⚃","⚄","⚅"];
+const clock=sec=>sec<90?Math.max(1,Math.round(sec))+" Sekunden":sec<5400?Math.round(sec/60)+" Minuten":tableTime((sec/60-10)/.75);
+const line=f=>`<li>${f.turn?"Zug "+f.turn:"Start"}: <b class="${f.who?"x":"n"}">${NAMES[f.who]}</b> ${f.text}</li>`;
+const ROWS=[["Gekaufte Grundstücke","buy","count"],["Auf Kauf verzichtet","declined","count"],["An Gegner verkauft","sold","count"],["Erlös aus Verkauf an Gegner","tradeGot","dm"],["Gezahlt an Gegner für Kauf","tradePay","dm"],["Ausgaben für Käufe","buy","dm"],["Kredite (Hypotheken)","mort","count"],["Geliehenes Geld","mort","dm"],["Hypotheken abgelöst","lift","count"],["Gezahlte Zinsen","interest","dm"],
+["Im Gefängnis","jailed","count"],["Über Los","los","count"],["Geld über Los","los","dm"],["Pasche","pasch","count"],["Ereigniskarten","chance","count"],["Gemeinschaftskarten","chest","count"],
+["Häuser gebaut","house","count"],["Hotels gebaut","hotel","count"],["Gebäude verkauft (Erlös)","sell","dm"],["Miete gezahlt","rent","dm"],["Miete erhalten","rentGot","dm"],["Steuern gezahlt","tax","dm"],["Für Karten gezahlt","card","dm"],["Von der Bank durch Karten","bankGot","dm"]];
+function statistics(t,games){
+  const n=v=>games>1?(v/games).toLocaleString("de-DE",{maximumFractionDigits:1}):fmt(v);
+  const rows=ROWS.map(([label,key,kind])=>`<tr><th>${label}</th>`+t.map(x=>`<td>${n(x[kind==="dm"?"sum":"count"][key]||0)}${kind==="dm"?" DM":""}</td>`).join("")+"</tr>").join("");
+  const top=t.map((x,p)=>`<div class="${p?"x":"n"}"><h3>${NAMES[p]}</h3><ol>`+(Object.entries(x.lost).sort((a,b)=>b[1]-a[1]).slice(0,5).map(([k,v])=>`<li>${k}: ${n(v)} DM</li>`).join("")||"<li>noch nichts</li>")+"</ol></div>").join("");
+  $("statTitle").textContent=games>1?"Statistik: Durchschnitt pro Partie":"Statistik zu dieser Partie";
+  $("statBody").innerHTML=`<div class="scroll"><table><tr><th></th><th>Nico</th><th>Xenia</th></tr>${rows}<tr><th>Höchste Einzelzahlung${games>1?" (aller Partien)":""}</th>${t.map(x=>`<td>${fmt(x.max)} DM</td>`).join("")}</tr></table></div><h3>Hier ging das meiste Geld verloren</h3><div class="players">${top}</div>`;
+}
+function cards(f){
+  $("players").innerHTML=NAMES.map((n,p)=>{
+    const ids=B.map((s,i)=>s&&s.price&&f.own[i]===p?i:-1).filter(i=>i>=0);
+    return `<section class="${p?"x":"n"}${run&&f.who===p?" active":""}"><h2>${n}${run&&run.started&&run.g.starter===p?" <small>hat begonnen</small>":""}</h2><div class="money">${fmt(f.cash[p])} DM</div>`+
+    `<p class="at">Steht auf: <strong>${field(f.pos[p])}</strong> (Feld ${f.pos[p]+1} von 40)</p><p>${ids.length} von 28 Grundstücken</p><ul class="props">`+
+    ids.map(i=>{const s=B[i],l=f.lvl[i];return `<li><i style="background:${typeof s.c==="number"?COL[s.c]:"transparent"}"></i><span>${s.n}</span><small>${f.mort[i]?"Hypothek":l===5?"Hotel":l?l+(l>1?" Häuser":" Haus"):""}</small></li>`}).join("")+"</ul></section>"}).join("");
+}
+// seconds one turn takes: slider 0 = whole game in about 15 s, slider 100 = real time (45 s per turn)
+function perTurn(turn){
+  const v=$("speed").value/100,{cut,total}=run;
+  const fast=turn<=cut?(cut<total?7:15)/cut:8/(total-cut);
+  return fast*Math.pow(45/fast,v);
+}
+function settings(){const x=+$("iq").value;return{free:$("free").checked,iq:[200-x,x]}}
+function iqLabel(){const o=settings();$("iq").disabled=!o.free;
+  $("iqText").textContent=o.free?`Intelligenz: Nico ${o.iq[0]}, Xenia ${o.iq[1]}`:"Intelligenz wirkt nur mit freiem Willen.";}
+function speedLabel(){
+  const v=+$("speed").value;
+  let txt=v===0?"Schnell: ganze Partie in etwa 15 Sekunden":v===100?"Echtzeit: 45 Sekunden pro Zug":"";
+  if(run){const {cut,total}=run,all=cut*perTurn(1)+(total-cut)*perTurn(total);if(!txt)txt="Ganze Partie in etwa "+clock(all)}
+  else if(!txt)txt="Dazwischen: je weiter rechts, desto langsamer";
+  $("speedText").textContent=txt;
+}
+function show(to){
+  const fr=run.g.frames;if(to<=run.k)return;
+  const part=fr.slice(run.k,to);run.k=to;
+  if(part.some(f=>f.text.startsWith("hat die höhere")))run.started=true;
+  $("feed").insertAdjacentHTML("afterbegin",part.map(line).reverse().join(""));
+  const f=fr[to-1];cards(f);
+  $("dice").textContent=f.dice?FACE[f.dice[0]]+" "+FACE[f.dice[1]]:"";
+  $("now").innerHTML=`<b class="${f.who?"x":"n"}">${NAMES[f.who]}</b> ${f.text}`;
+  $("starts").textContent=run.started?NAMES[run.g.starter]+" hat begonnen.":"Es wird ausgewürfelt, wer beginnt.";
+  $("status").textContent=f.turn?`Zug ${f.turn}. ${f.sold?"Alle Grundstücke verkauft.":"Kaufphase."}`:"Startwurf";
+  $("bar").value=to/fr.length;
+  while(run.e<f.n)addEvent(run.t,run.g.events[run.e++]);
+  statistics(run.t,1);
+}
+function finish(){
+  show(run.g.frames.length);clearInterval(timer);
+  const g=run.g;tally[g.winner<0?2:g.winner]++;
+  $("winner").textContent=g.winner<0?"Unentschieden.":NAMES[g.winner]+" gewinnt "+(g.bankrupt?"nach "+g.turn+" Zügen. "+NAMES[1-g.winner]+" ist bankrott.":"nach "+g.turn+" Zügen mit dem größeren Gesamtvermögen ("+fmt(g.worth[g.winner])+" DM zu "+fmt(g.worth[1-g.winner])+" DM).");
+  $("stats").textContent=`Bisher angesehene Partien: Nico ${tally[0]}, Xenia ${tally[1]}`+(tally[2]?`, unentschieden ${tally[2]}`:"")+".";
+  $("time").textContent=`Am Tisch hätte diese Partie etwa ${tableTime(g.turn)} gedauert (angenommen: 45 Sekunden pro Zug und 10 Minuten Aufbau).`;
+  $("many").disabled=false;$("pause").disabled=$("end").disabled=true;$("play").textContent="Noch einmal spielen";$("play").disabled=false;
+}
+function tick(){
+  const now=performance.now(),dt=Math.min(1.5,(now-run.last)/1000);run.last=now;
+  if(run.paused)return;
+  const fr=run.g.frames;let k=run.k;run.credit+=dt;
+  while(k<fr.length){
+    const t=fr[k].turn,cost=t?perTurn(t)/run.count[t]:Math.max(.3,perTurn(1)/3);
+    if(run.credit<cost)break;
+    run.credit-=cost;k++;
+  }
+  show(k);if(k>=fr.length)finish();
+}
+cards({who:0,cash:[30000,30000],pos:[0,0],own:Array(40).fill(-1),mort:[],lvl:[]});
+speedLabel();iqLabel();
+$("free").onchange=$("iq").oninput=iqLabel;
+$("speed").oninput=speedLabel;
+$("play").onclick=()=>{
+  const g=simulate(true,settings()),count={};
+  g.frames.forEach(f=>count[f.turn]=(count[f.turn]||0)+1);
+  const sold=g.frames.find(f=>f.sold),cut=sold?Math.max(1,sold.turn):g.turn;
+  run={g,count,e:0,t:newTotals(),cut,total:g.turn,k:0,credit:0,paused:false,started:false,last:performance.now()};
+  $("feed").innerHTML="";$("winner").textContent=$("stats").textContent=$("time").textContent="";
+  $("play").disabled=$("many").disabled=true;$("pause").disabled=$("end").disabled=false;$("pause").textContent="Pause";
+  speedLabel();show(1);clearInterval(timer);timer=setInterval(tick,50);
+};
+$("pause").onclick=()=>{run.paused=!run.paused;$("pause").textContent=run.paused?"Weiter":"Pause"};
+$("end").onclick=finish;
+$("many").onclick=()=>{
+  $("status").textContent="1.000 Partien werden gespielt…";$("winner").textContent=$("time").textContent="";
+  $("play").disabled=$("many").disabled=true;
+  const opts=settings();
+  setTimeout(()=>{
+    let w=[0,0,0],starts=[0,0],first=0,bust=0,turns=0;const all=newTotals();
+    for(let i=0;i<1000;i++){const g=simulate(false,opts);w[g.winner<0?2:g.winner]++;starts[g.starter]++;if(g.winner===g.starter)first++;if(g.bankrupt)bust++;turns+=g.turn;
+      g.totals.forEach((x,p)=>{const a=all[p];for(const k of ["sum","count","lost"])for(const key in x[k])a[k][key]=(a[k][key]||0)+x[k][key];a.max=Math.max(a.max,x.max)})}
+    statistics(all,1000);
+    $("winner").textContent=`Nico gewann ${w[0]}-mal, Xenia ${w[1]}-mal${w[2]?`, ${w[2]} unentschieden`:""}.`;
+    $("stats").textContent=`Nico begann ${starts[0]}-mal, Xenia ${starts[1]}-mal. Wer begann, gewann ${first} von 1.000 Partien. ${bust} Partien endeten im Bankrott. Durchschnittliche Länge: ${Math.round(turns/1000)} Züge.`;
+    $("time").textContent=`Am Tisch würde eine Partie im Schnitt etwa ${tableTime(turns/1000)} dauern.`;
+    $("status").textContent=opts.free?`Fertig. Freier Wille an: Nico ${opts.iq[0]}, Xenia ${opts.iq[1]} Intelligenz.`:"Fertig. Für beide gelten dieselben Regeln, also entscheidet allein der Zufall.";
+    $("play").disabled=$("many").disabled=false;
+  },30);
+};
+}
+</script>
+</body></html>
